@@ -21,8 +21,8 @@ import ApprovalPage     from './pages/ApprovalPage';
 // User Pages
 import UserDashboard        from './userpage/userDashboard';
 import UserCalendar         from './userpage/userCalendar';
-import UserSchedule         from './userpage/UserSchedule';          // ← updated
-import UserCreateEventPage  from './userpage/UserCreateEventPage';   // ← new
+import UserSchedule         from './userpage/userSchedule';          // ← updated
+import UserCreateEventPage  from './userpage/userCreateEventPage';   // ← new
 import UserEditEventPage from './userpage/userEditEventPage';
 
 function App() {
