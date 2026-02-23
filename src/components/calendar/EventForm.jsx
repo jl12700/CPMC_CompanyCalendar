@@ -229,7 +229,7 @@ export const EventForm = ({
             value={title} 
             onChange={(e) => setTitle(e.target.value)} 
             className={inputClasses} 
-            placeholder="Event Title *" 
+            placeholder="Name of schedule" 
           />
         </div>
                 <div>
@@ -324,7 +324,7 @@ export const EventForm = ({
           disabled={loading || checkingConflicts} 
           className="px-5 py-2 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {loading ? 'Saving...' : 'Save Event'}
+          {loading ? 'Saving...' : 'Save'}
         </button>
       </div>
     </form>

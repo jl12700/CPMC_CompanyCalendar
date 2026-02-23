@@ -1,25 +1,31 @@
 // src/hooks/useEvents.js
 import { useState, useEffect, useCallback, useRef } from 'react';
 import calendarService from '../services/calendarService';
-import { EVENT_STATUS, isEventActive } from '../lib/supabase';
+import { EVENT_STATUS, APPROVAL_STATUS } from '../lib/supabase';
 
 export const useEvents = () => {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [currentUserId, setCurrentUserId] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const isFetchingRef = useRef(false);
 
-  // Get current user ID on mount
+  // ── Init user + role ──────────────────────────────────────────────────────
   useEffect(() => {
-    const fetchUserId = async () => {
-      const userId = await calendarService.getCurrentUserId();
-      setCurrentUserId(userId);
+    const init = async () => {
+      const [uid, admin] = await Promise.all([
+        calendarService.getCurrentUserId(),
+        calendarService.isAdmin(),
+      ]);
+      setCurrentUserId(uid);
+      setIsAdmin(admin);
     };
-    fetchUserId();
+    init();
   }, []);
 
+  // ── Fetch events ──────────────────────────────────────────────────────────
   const fetchEvents = useCallback(async (showLoading = true) => {
     if (isFetchingRef.current) return;
     isFetchingRef.current = true;
@@ -28,17 +34,13 @@ export const useEvents = () => {
     setError(null);
 
     try {
-      const { data, error: fetchError } = await calendarService.getEvents();
-
-      if (fetchError) {
-        setError(fetchError);
+      const { data, error } = await calendarService.getEvents();
+      if (error) {
+        setError(error);
         setEvents([]);
       } else {
         setEvents(data || []);
       }
-    } catch (err) {
-      setError(err.message || 'Failed to fetch events');
-      setEvents([]);
     } finally {
       if (showLoading) setLoading(false);
       isFetchingRef.current = false;
@@ -49,260 +51,158 @@ export const useEvents = () => {
     fetchEvents();
   }, [fetchEvents]);
 
-  // CRUD Actions
-  const createEvent = async (eventData) => {
-    setLoading(true);
-    setError(null);
-
+  // ── Conflict checking ─────────────────────────────────────────────────────
+  // calendarService.checkConflicts returns { hasConflicts, conflicts, error }
+  const checkConflicts = async (date, startTime, endTime, excludeEventId = null) => {
     try {
-      const { data, error: createError } = await calendarService.createEvent(eventData);
-
-      if (createError) {
-        setError(createError);
-        return { success: false, data: null, error: createError };
-      }
-
-      setEvents(prev =>
-        [...prev, data].sort((a, b) => {
-          if (a.event_date === b.event_date) {
-            return a.start_time.localeCompare(b.start_time);
-          }
-          return new Date(a.event_date) - new Date(b.event_date);
-        })
+      const { hasConflicts, error } = await calendarService.checkConflicts(
+        date, startTime, endTime, excludeEventId
       );
+      if (error) throw new Error(error);
+      return { hasConflicts: !!hasConflicts, error: null };
+    } catch (err) {
+      // Non-blocking — a failed conflict check should never prevent saving
+      console.warn('Conflict check failed (non-blocking):', err);
+      return { hasConflicts: false, error: err };
+    }
+  };
 
+  // ── Approval actions ──────────────────────────────────────────────────────
+  const approveEvent = async (eventId) => {
+    setError(null);
+    try {
+      const { data, error } = await calendarService.approveEvent(eventId);
+      if (error) throw new Error(error);
+      setEvents(prev => prev.map(e => (e.id === eventId ? { ...e, ...data } : e)));
+      await fetchEvents(false);
       return { success: true, data, error: null };
     } catch (err) {
-      const msg = err.message || 'Failed to create event';
-      setError(msg);
-      return { success: false, data: null, error: msg };
-    } finally {
-      setLoading(false);
+      setError(err.message);
+      return { success: false, error: err.message };
+    }
+  };
+
+  const declineEvent = async (eventId, reason) => {
+    setError(null);
+    try {
+      const { data, error } = await calendarService.declineEvent(eventId, reason);
+      if (error) throw new Error(error);
+      setEvents(prev => prev.map(e => (e.id === eventId ? { ...e, ...data } : e)));
+      await fetchEvents(false);
+      return { success: true, data, error: null };
+    } catch (err) {
+      setError(err.message);
+      return { success: false, error: err.message };
+    }
+  };
+
+  // ── CRUD ──────────────────────────────────────────────────────────────────
+  const deleteEvent = async (eventId) => {
+    setError(null);
+    try {
+      const { data, error } = await calendarService.deleteEvent(eventId);
+      if (error) throw new Error(error);
+      setEvents(prev => prev.filter(e => e.id !== eventId));
+      return { success: true, error: null };
+    } catch (err) {
+      setError(err.message);
+      return { success: false, error: err.message };
+    }
+  };
+
+  const createEvent = async (eventData) => {
+    setError(null);
+    try {
+      const { data, error } = await calendarService.createEvent(eventData);
+      if (error) throw new Error(error);
+      setEvents(prev => [...prev, data]);
+      return { success: true, data, error: null };
+    } catch (err) {
+      setError(err.message);
+      return { success: false, error: err.message };
     }
   };
 
   const updateEvent = async (eventId, eventData) => {
-    setLoading(true);
     setError(null);
-
     try {
-      const { data, error: updateError } = await calendarService.updateEvent(eventId, eventData);
-
-      if (updateError) {
-        setError(updateError);
-        return { success: false, data: null, error: updateError };
-      }
-
-      setEvents(prev =>
-        prev.map(event =>
-          event.id === eventId ? { ...event, ...data } : event
-        )
-      );
-
+      const { data, error } = await calendarService.updateEvent(eventId, eventData);
+      if (error) throw new Error(error);
+      setEvents(prev => prev.map(e => (e.id === eventId ? { ...e, ...data } : e)));
       return { success: true, data, error: null };
     } catch (err) {
-      const msg = err.message || 'Failed to update event';
-      setError(msg);
-      return { success: false, data: null, error: msg };
-    } finally {
-      setLoading(false);
+      setError(err.message);
+      return { success: false, error: err.message };
     }
   };
 
-  const deleteEvent = async (eventId) => {
-    setLoading(true);
-    setError(null);
+  // ── Permissions ───────────────────────────────────────────────────────────
+  const isOwner = (event) =>
+    currentUserId &&
+    event &&
+    (event.creator_id === currentUserId || event.user_id === currentUserId);
 
-    try {
-      const { success, error: deleteError } = await calendarService.deleteEvent(eventId);
+  const canEdit = (event) =>
+    isAdmin || (isOwner(event) && event.approval_status === APPROVAL_STATUS.PENDING);
 
-      if (!success || deleteError) {
-        setError(deleteError);
-        return { success: false, error: deleteError };
-      }
+  const canDelete = (event) => isAdmin || isOwner(event);
 
-      setEvents(prev => prev.filter(event => event.id !== eventId));
+  // ── Filters ───────────────────────────────────────────────────────────────
+  const getPublicEvents    = () => events.filter(e => e.approval_status === APPROVAL_STATUS.APPROVED);
+  const getPendingEvents   = () => events.filter(e => e.approval_status === APPROVAL_STATUS.PENDING);
+  const getScheduledEvents = () => events.filter(e => e.status === EVENT_STATUS.SCHEDULED);
+  const getPostponedEvents = () => events.filter(e => e.status === EVENT_STATUS.POSTPONED);
+  const getCancelledEvents = () => events.filter(e => e.status === EVENT_STATUS.CANCELLED);
 
-      return { success: true, error: null };
-    } catch (err) {
-      const msg = err.message || 'Failed to delete event';
-      setError(msg);
-      return { success: false, error: msg };
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Utilities
-  const checkConflicts = async (date, startTime, endTime, excludeEventId) => {
-    try {
-      return await calendarService.checkConflicts(
-        date,
-        startTime,
-        endTime,
-        excludeEventId
-      );
-    } catch (err) {
-      return {
-        conflicts: [],
-        hasConflicts: false,
-        error: err.message || 'Failed to check conflicts'
-      };
-    }
-  };
-
-  const getEventById = async (eventId) => {
-    setLoading(true);
-    setError(null);
-
-    try {
-      return await calendarService.getEventById(eventId);
-    } catch (err) {
-      const msg = err.message || 'Failed to fetch event';
-      setError(msg);
-      return { data: null, error: msg };
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * Check if current user owns an event
-   */
-  const isOwner = (event) => {
-    if (!currentUserId || !event) return false;
-    // Check both created_by and user_id for backwards compatibility
-    return event.created_by === currentUserId || event.user_id === currentUserId;
-  };
-
-  /**
-   * Check if current user can modify an event
-   */
-  const canModify = (event) => {
-    return isOwner(event);
-  };
-
-  // Status-specific helpers
-  const getActiveEvents = () => {
-    return events.filter(event => isEventActive(event.status));
-  };
-
-  const getScheduledEvents = () => {
-    return events.filter(event => event.status === EVENT_STATUS.SCHEDULED);
-  };
-
-  const getPostponedEvents = () => {
-    return events.filter(event => event.status === EVENT_STATUS.POSTPONED);
-  };
-
-  const getCancelledEvents = () => {
-    return events.filter(event => event.status === EVENT_STATUS.CANCELLED);
-  };
-
-  const getUpcomingScheduledEvents = (limit = 5) => {
-    const today = new Date().toISOString().split('T')[0];
+  const getUpcomingScheduledEvents = (limit = 10) => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
     return events
-      .filter(event => 
-        event.status === EVENT_STATUS.SCHEDULED && 
-        event.event_date >= today
-      )
+      .filter(e => e.status === EVENT_STATUS.SCHEDULED && new Date(e.event_date) >= today)
       .sort((a, b) => new Date(a.event_date) - new Date(b.event_date))
       .slice(0, limit);
   };
 
-  const getCalendarEvents = () => {
-    return events.filter(event => 
-      event.status === EVENT_STATUS.SCHEDULED || 
-      event.status === EVENT_STATUS.POSTPONED
-    );
-  };
+  const getCalendarEvents = () => events;
 
-  /**
-   * Get events created by the current user
-   */
-  const getMyEvents = () => {
-    if (!currentUserId) return [];
-    return events.filter(event => isOwner(event));
-  };
+  const getEventCounts = () => ({
+    scheduled: getScheduledEvents().length,
+    postponed: getPostponedEvents().length,
+    cancelled: getCancelledEvents().length,
+  });
 
-  /**
-   * Get events created by other users
-   */
-  const getOthersEvents = () => {
-    if (!currentUserId) return [];
-    return events.filter(event => !isOwner(event));
-  };
+  const refreshEvents = () => fetchEvents(false);
 
-  // Event counts by status
-  const getEventCounts = () => {
-    const scheduled = events.filter(e => e.status === EVENT_STATUS.SCHEDULED).length;
-    const postponed = events.filter(e => e.status === EVENT_STATUS.POSTPONED).length;
-    const cancelled = events.filter(e => e.status === EVENT_STATUS.CANCELLED).length;
-    
-    return {
-      scheduled,
-      postponed,
-      cancelled,
-      total: events.length,
-      active: scheduled + postponed,
-      myEvents: getMyEvents().length,
-      othersEvents: getOthersEvents().length,
-    };
-  };
-
-  const refreshEvents = () => {
-    fetchEvents(false);
-  };
-
-  const getTodaysEvents = () => {
-    const today = new Date().toISOString().split('T')[0];
-    return events.filter(event => event.event_date === today);
-  };
-
-  const getUpcomingEvents = (days = 7) => {
-    const today = new Date();
-    const future = new Date();
-    future.setDate(today.getDate() + days);
-
-    return events.filter(event => {
-      const d = new Date(event.event_date);
-      return d >= today && d <= future;
-    });
-  };
-
+  // ── Public API ────────────────────────────────────────────────────────────
   return {
-    // State
     events,
     loading,
     error,
+    isAdmin,
     currentUserId,
 
-    // Actions
+    // actions
+    approveEvent,
+    declineEvent,
+    deleteEvent,
     createEvent,
     updateEvent,
-    deleteEvent,
     refreshEvents,
-    fetchEvents: refreshEvents,
     checkConflicts,
-    getEventById,
 
-    // Ownership checks
+    // permissions
     isOwner,
-    canModify,
-    getMyEvents,
-    getOthersEvents,
+    canEdit,
+    canDelete,
 
-    // Status-specific helpers
-    getActiveEvents,
+    // filters
+    getPublicEvents,
+    getPendingEvents,
     getScheduledEvents,
     getPostponedEvents,
     getCancelledEvents,
     getUpcomingScheduledEvents,
     getCalendarEvents,
     getEventCounts,
-
-    // Original helpers
-    getTodaysEvents,
-    getUpcomingEvents
   };
 };

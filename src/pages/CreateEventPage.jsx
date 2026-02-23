@@ -108,8 +108,8 @@ const CreateEventPage = () => {
       <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-1 py-1 space-y-6 text-left">
         <div className="flex flex-row items-center justify-between w-full border-b border-gray-100 pb-4">
           <div className="text-left">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight text-left">Create Event</h1>
-            <p className="text-sm text-slate-500 mt-1 text-left">Schedule a meeting</p>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight text-left">Create a Schedule</h1>
+            <p className="text-sm text-slate-500 mt-1 text-left">Schedule a meeting or an event</p>
           </div>
           <button onClick={handleCancel} className="inline-flex items-center px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-lg">
             Go to Calendar <ChevronRight className="w-4 h-4 ml-1" />
@@ -161,7 +161,7 @@ const CreateEventPage = () => {
                   <Calendar className="w-5 h-5" />
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Event Title</p>
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Schedule Name</p>
                   <p className="text-slate-900 font-medium">{pendingData.title}</p>
                 </div>
               </div>
